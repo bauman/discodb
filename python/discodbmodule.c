@@ -64,6 +64,9 @@ static PyMethodDef DiscoDB_methods[] = {
      "d.query(q) -> an iterator over the values of d whose keys satisfy q."},
     {"dump_dict", (PyCFunction)DiscoDB_dump_dict, METH_NOARGS,
      "d.dump_dict() -> expensive operation to dump ddb as native dict"},
+    {"hash_algo", (PyCFunction)DiscoDB_hash_algo, METH_NOARGS,
+     "d.hash_algo() -> name of the hash d's key index was built with,\n"
+     "or 'none' for a database too small to be indexed."},
     {"dumps", (PyCFunction)DiscoDB_dumps, METH_NOARGS,
      "d.dumps() -> a serialization of d."},
     {"dump", (PyCFunction)DiscoDB_dump, METH_O,
@@ -408,9 +411,9 @@ DiscoDB_dumps(DiscoDB *self)
     uint64_t length;
     char *cbuffer = ddb_dumps(self->discodb, &length);
 #if PY_MAJOR_VERSION >= 3
-    PyObject *string = Py_BuildValue("y#", cbuffer, length);
+    PyObject *string = Py_BuildValue("y#", cbuffer, (Py_ssize_t)length);
 #else
-    PyObject *string = Py_BuildValue("s#", cbuffer, length);
+    PyObject *string = Py_BuildValue("s#", cbuffer, (Py_ssize_t)length);
 #endif
     free(cbuffer);
     return string;
@@ -444,6 +447,12 @@ DiscoDB_dump(DiscoDB *self, PyObject *file)
 }
 
 static PyObject *
+DiscoDB_hash_algo(DiscoDB *self)
+{
+    return Py_BuildValue("s", ddb_hash_algo_name(self->discodb));
+}
+
+static PyObject *
 DiscoDB_dump_dict(DiscoDB *self)
 {
     PyObject *outer = Py_BuildValue("{}");
@@ -458,10 +467,10 @@ DiscoDB_dump_dict(DiscoDB *self)
         value_cursor = ddb_getitem(self->discodb, kentry);
         PyObject *inner_list = Py_BuildValue("[]");
         while ((ventry = ddb_next(value_cursor, &errcode))) {
-            PyObject *inner_val = Py_BuildValue("y#", ventry->data, ventry->length);
+            PyObject *inner_val = Py_BuildValue("y#", ventry->data, (Py_ssize_t)ventry->length);
             PyList_Append(inner_list, inner_val);
         }
-        PyObject *inner_key = Py_BuildValue("y#", kentry->data, kentry->length);
+        PyObject *inner_key = Py_BuildValue("y#", kentry->data, (Py_ssize_t)kentry->length);
         PyDict_SetItem(outer, inner_key, inner_list);
         if (value_cursor != NULL) {
             ddb_free_cursor(value_cursor);
@@ -638,7 +647,9 @@ static PyMethodDef DiscoDBConstructor_methods[] = {
     {"merge_with_explicit_value", (PyCFunction)DiscoDBConstructor_merge_with_explicit_value, METH_VARARGS,
      "c.merge_with_explicit_value(ddb, value_str) -> merge (ddb) keys and replaces value with named value_str into the DiscoDB ."},
     {"finalize", (PyCFunction)DiscoDBConstructor_finalize, METH_VARARGS | METH_KEYWORDS,
-     "c.finalize([flags]) -> a DiscoDB containing the mappings added to c."},
+     "c.finalize([flags]) -> a DiscoDB containing the mappings added to c.\n"
+     "flags: disable_compression, unique_items, hash_algo ('bdz', 'chd',\n"
+     "'bmz' or 'chm'; defaults to the best measured choice)."},
     {NULL}                                    /* Sentinel          */
 };
 
@@ -765,12 +776,15 @@ DiscoDBConstructor_merge_with_explicit_value(DiscoDBConstructor *self, PyObject 
     }
     DiscoDB *ddb = NULL;
     struct ddb_entry explicit_ventry;
+    Py_ssize_t vlen = 0;
 #if PY_MAJOR_VERSION >= 3
-    if (PyArg_ParseTuple(item, "O!y#", &DiscoDBType, &ddb, &explicit_ventry.data, &explicit_ventry.length))
+    if (PyArg_ParseTuple(item, "O!y#", &DiscoDBType, &ddb, &explicit_ventry.data, &vlen))
 #else
-    if (PyArg_ParseTuple(item, "O!s#", &DiscoDBType, &ddb, &explicit_ventry.data, &explicit_ventry.length))
+    if (PyArg_ParseTuple(item, "O!s#", &DiscoDBType, &ddb, &explicit_ventry.data, &vlen))
 #endif
     {
+        if (ddb_size_to_entry(vlen, &explicit_ventry))
+            return NULL;
         ddb_cons_merge(self->ddb_cons, ddb->discodb, &explicit_ventry);
     }
     Py_RETURN_NONE;
@@ -799,15 +813,19 @@ DiscoDBConstructor_add(DiscoDBConstructor *self, PyObject *item)
         *valueseq = NULL;
     uint64_t n;
     struct ddb_entry kentry, ventry;
+    Py_ssize_t klen = 0;
 
 #if PY_MAJOR_VERSION >= 3
-    if (!PyArg_ParseTuple(item, "y#O", &kentry.data, &kentry.length, &values))
+    if (!PyArg_ParseTuple(item, "y#O", &kentry.data, &klen, &values))
 #else
-    if (!PyArg_ParseTuple(item, "s#O", &kentry.data, &kentry.length, &values))
+    if (!PyArg_ParseTuple(item, "s#O", &kentry.data, &klen, &values))
 #endif
     {
       goto Done;
     }
+
+    if (ddb_size_to_entry(klen, &kentry))
+      goto Done;
 
     Py_XINCREF(values);
 
@@ -871,23 +889,36 @@ DiscoDBConstructor_finalize(DiscoDBConstructor *self, PyObject *args, PyObject *
     uint64_t n,
       flags = 0,
       disable_compression = 0,
-      unique_items = 0;
+      unique_items = 0,
+      hash_algo_flag = 0;
+    char *hash_algo = NULL;
 
     static char *kwlist[] = {"disable_compression",
-                             "unique_items", NULL};
+                             "unique_items",
+                             "hash_algo", NULL};
 
     if (discodb == NULL)
       goto Done;
 
-    if (!PyArg_ParseTupleAndKeywords(args, kwds, "|II", kwlist,
+    if (!PyArg_ParseTupleAndKeywords(args, kwds, "|IIz", kwlist,
                                      &disable_compression,
-                                     &unique_items))
+                                     &unique_items,
+                                     &hash_algo))
       goto Done;
 
     if (disable_compression)
       flags |= DDB_OPT_DISABLE_COMPRESSION;
     if (unique_items)
       flags |= DDB_OPT_UNIQUE_ITEMS;
+    if (hash_algo){
+      if (ddb_hash_algo_flag(hash_algo, &hash_algo_flag)){
+        PyErr_Format(DiscoDBError,
+                     "unknown hash_algo: '%s' (try 'bdz', 'chd', 'bmz' or 'chm')",
+                     hash_algo);
+        goto Done;
+      }
+      flags |= hash_algo_flag;
+    }
 
     discodb->obuffer = NULL;
     discodb->cbuffer = ddb_cons_finalize(self->ddb_cons, &n, flags);
@@ -1013,9 +1044,9 @@ DiscoDBIter_iternext(DiscoDBIter *self)
         return NULL;
 
 #if PY_MAJOR_VERSION >= 3
-    return Py_BuildValue("y#", next->data, next->length);
+    return Py_BuildValue("y#", next->data, (Py_ssize_t)next->length);
 #else
-    return Py_BuildValue("s#", next->data, next->length);
+    return Py_BuildValue("s#", next->data, (Py_ssize_t)next->length);
 #endif
 
 }
@@ -1204,6 +1235,22 @@ ddb_has_error(struct ddb *discodb)
     return errcode;
 }
 
+/* struct ddb_entry stores the length in a uint32_t, so every length that
+ * arrives from Python as a Py_ssize_t has to be range checked before it is
+ * narrowed. Note that PY_SSIZE_T_CLEAN makes the "#" of PyArg_ParseTuple
+ * write a Py_ssize_t, so those call sites must parse into a Py_ssize_t
+ * local and come through here rather than pointing "#" at e->length. */
+static int
+ddb_size_to_entry(Py_ssize_t len, struct ddb_entry *e)
+{
+    if (len < 0 || len >= UINT32_MAX){
+        PyErr_SetString(PyExc_ValueError, "String too long");
+        return 1;
+    }
+    e->length = (uint32_t)len;
+    return 0;
+}
+
 static int
 ddb_string_to_entry(PyObject *str, struct ddb_entry *e)
 {
@@ -1214,12 +1261,6 @@ ddb_string_to_entry(PyObject *str, struct ddb_entry *e)
     if (PyString_AsStringAndSize(str, (char**)&e->data, &len))
 #endif
         return 1;
-    if (len < UINT32_MAX){
-        e->length = len;
-        return 0;
-    }else{
-        PyErr_SetString(PyExc_ValueError, "String too long");
-        return 1;
-    }
+    return ddb_size_to_entry(len, e);
 }
 

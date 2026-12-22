@@ -6,7 +6,7 @@
 
 #define DDB_CODEBOOK_SIZE 65536
 #define DDB_HUFF_CODE(x) ((x) & 65535)
-#define DDB_HUFF_BITS(x) (((x) & (65535 << 16)) >> 16)
+#define DDB_HUFF_BITS(x) (((x) & (65535u << 16)) >> 16)
 
 struct ddb_codebook{
     uint32_t symbol;

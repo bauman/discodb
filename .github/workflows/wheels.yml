@@ -1,0 +1,64 @@
+# Builds every distributable artifact: wheels for each platform, plus an sdist.
+#
+# Runs on its own for push/PR, and is also called by release.yml on a tag, so
+# the artifacts that get published to PyPI are produced by exactly the same job
+# that CI has already been exercising.
+name: Wheels
+
+on:
+  push:
+    branches: [ py3 ]
+  pull_request:
+    branches: [ py3 ]
+  workflow_call:
+
+jobs:
+  build_wheels:
+    name: Wheels on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # One runner per native architecture. Linux archs are "auto" in
+        # pyproject.toml, so x86_64 and aarch64 each build on their own runner
+        # rather than one of them crawling through QEMU emulation.
+        os: [ ubuntu-24.04, ubuntu-24.04-arm, macos-latest ]
+
+    steps:
+      - uses: actions/checkout@v5
+
+      # libcmph is built from upstream source by cibuildwheel's before-all
+      # hook (scripts/build-cmph.sh); nothing needs installing here.
+      - uses: pypa/cibuildwheel@v3.2.1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cibw-wheels-${{ matrix.os }}
+          path: ./wheelhouse/*.whl
+          if-no-files-found: error
+
+  build_sdist:
+    name: Source distribution
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build sdist
+        run: pipx run build --sdist
+
+      # An sdist that cannot be unpacked and configured is worse than none, and
+      # PyPI has never had one for this project, so check it here. --strict
+      # turns metadata warnings into failures, which is what keeps the rendered
+      # PyPI page from quietly degrading (it was blank until 0.9.6).
+      - name: Check sdist metadata
+        run: pipx run twine check --strict dist/*.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cibw-sdist
+          path: ./dist/*.tar.gz
+          if-no-files-found: error

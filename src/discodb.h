@@ -21,6 +21,26 @@
 #define DDB_OPT_DISABLE_COMPRESSION 1
 #define DDB_OPT_UNIQUE_ITEMS 2
 
+/* Minimal perfect hash algorithm used for the key index, selected through
+ * the flags of ddb_cons_finalize(). The algorithm is recorded in the
+ * database itself, so a database built with any of these can be read by
+ * any build of libdiscodb - the choice is per-file, not per-reader.
+ *
+ * DDB_OPT_HASH_DEFAULT picks the algorithm that measures best overall
+ * (currently bdz: smallest index and fastest lookups). Set DDB_CMPH_ALGO
+ * in the environment to override the choice at runtime, which is the
+ * easiest way to A/B a database without touching the caller.
+ *
+ * Only minimal perfect hash algorithms can be offered here: cmph's *_PH
+ * variants return ids beyond num_keys, which the key ordering in
+ * ddb_cons_finalize() and ddb_getitem() cannot represent. */
+#define DDB_OPT_HASH_ALGO_MASK (15ULL << 8)
+#define DDB_OPT_HASH_DEFAULT   (0ULL << 8)
+#define DDB_OPT_HASH_BDZ       (1ULL << 8)
+#define DDB_OPT_HASH_CHD       (2ULL << 8)
+#define DDB_OPT_HASH_BMZ       (3ULL << 8)
+#define DDB_OPT_HASH_CHM       (4ULL << 8)
+
 struct ddb_cons;
 struct ddb;
 struct ddb_cursor;
@@ -80,6 +100,14 @@ int ddb_dump(struct ddb *db, int fd);
 char *ddb_dumps(struct ddb *db, uint64_t *length);
 
 void ddb_features(const struct ddb *db, ddb_features_t features);
+
+/* name of the hash algorithm a database was built with, or "none" if the
+ * database is small enough to be scanned linearly (DDB_HASH_MIN_KEYS) */
+const char *ddb_hash_algo_name(const struct ddb *db);
+
+/* maps a name as reported by ddb_hash_algo_name() to its DDB_OPT_HASH_*
+ * flag; returns -1 if the name is not a supported algorithm */
+int ddb_hash_algo_flag(const char *name, uint64_t *flag);
 
 struct ddb_cursor *ddb_keys(struct ddb *db);
 struct ddb_cursor *ddb_values(struct ddb *db);

@@ -1,0 +1,13 @@
+# Pinned upstream CMPH release.
+#
+# CMPH (LGPL) is deliberately NOT vendored into this repository -- see
+# DISCODB_LICENSING.txt. The tarball is fetched from the upstream project at
+# build time, verified against the SHA-256 below, and linked dynamically.
+#
+# Read by both cmake/BuildCmph.cmake and scripts/build-cmph.sh; this file is the
+# only place the version and hash are recorded. To move to a new release, update
+# both values here and nothing else.
+#
+# Upstream: https://sourceforge.net/projects/cmph/files/v2.0.2/
+CMPH_VERSION=2.0.2
+CMPH_SHA256=365f1e8056400d460f1ee7bfafdbf37d5ee6c78e8f4723bf4b3c081c89733f1e

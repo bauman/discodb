@@ -1,0 +1,60 @@
+# Publishes to PyPI when a release tag is pushed.
+#
+#   git tag v0.9.6 && git push origin v0.9.6
+#
+# Authentication is PyPI Trusted Publishing (OIDC): there is no API token in
+# this repository's secrets. The one-time PyPI setup is in README.md.
+name: Release
+
+on:
+  push:
+    tags: [ 'v*' ]
+
+jobs:
+  # A tag that disagrees with pyproject.toml would publish a version nobody
+  # asked for, and PyPI uploads cannot be replaced -- so fail before building.
+  check_version:
+    name: Tag matches project version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Compare tag with pyproject.toml version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          project=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          echo "tag=$tag  pyproject=$project"
+          if [ "$tag" != "$project" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match pyproject.toml version $project"
+            exit 1
+          fi
+
+  # Same workflow CI runs on every push, so the published artifacts are built
+  # the way they have already been tested.
+  build:
+    needs: check_version
+    uses: ./.github/workflows/wheels.yml
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/p/pydiscodb
+    permissions:
+      # Mints the short-lived OIDC token Trusted Publishing exchanges for an
+      # upload token. Nothing else in this workflow needs write access.
+      id-token: write
+    steps:
+      - name: Collect wheels and sdist
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: cibw-*
+          merge-multiple: true
+
+      - name: List what will be uploaded
+        run: ls -l dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1

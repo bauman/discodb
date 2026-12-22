@@ -92,15 +92,22 @@ static struct ddb_view *load_view(const char *file, struct ddb *db)
 
     if (!(cons = ddb_view_cons_new()))
         return NULL;
-
-    if ((fd = open(file, O_RDONLY)) == -1)
+    if ((fd = open(file, O_RDONLY)) == -1){
+        ddb_view_cons_free(cons);
         return NULL;
+    }
 
-    if (fstat(fd, &nfo))
-        return NULL;
-
-    if (!(p = mmap(0, nfo.st_size, PROT_READ, MAP_SHARED, fd, 0)))
+    p = NULL;
+    if (fstat(fd, &nfo)){
+        close(fd);
         goto err;
+    }
+
+    if ((p = mmap(0, nfo.st_size, PROT_READ, MAP_SHARED, fd, 0)) == MAP_FAILED){
+        p = NULL;
+        close(fd);
+        goto err;
+    }
 
     close(fd);
 
@@ -166,6 +173,7 @@ static void print_info(struct ddb *db)
     printf("Number of keys:          %llu\n", FEAT(DDB_NUM_KEYS));
     printf("Number of items:         %llu\n", FEAT(DDB_NUM_VALUES));
     printf("Number of unique values: %llu\n", FEAT(DDB_NUM_UNIQUE_VALUES));
+    printf("Key hash:                %s\n", ddb_hash_algo_name(db));
     printf("Compressed?              %s\n", boolstr(feat[DDB_IS_COMPRESSED]));
     printf("Hashed?                  %s\n", boolstr(feat[DDB_IS_HASHED]));
     printf("Multiset?                %s\n", boolstr(feat[DDB_IS_MULTISET]));

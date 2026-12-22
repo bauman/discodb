@@ -69,17 +69,26 @@ static void print_mem_usage(const struct ddb_cons *db);
 static int _buffer_grow(struct ddb_packed *p, uint64_t size)
 {
     if (p->offs + size > p->size){
-        p->size += size + BUFFER_INC;
-        if (!(p->head = (struct ddb_header*)
-                (p->buffer = realloc(p->buffer, p->size))))
+        uint64_t nsize = p->size + size + BUFFER_INC;
+        char *nbuf = realloc(p->buffer, nsize);
+        if (!nbuf)
             return -1;
+        p->buffer = nbuf;
+        p->head = (struct ddb_header*)nbuf;
+        p->size = nsize;
     }
     return 0;
 }
 
 static void buffer_shrink(struct ddb_packed *p)
 {
-    p->buffer = realloc(p->buffer, p->offs);
+    /* shrinking is an optimization: keep the original buffer if it fails */
+    char *nbuf = realloc(p->buffer, p->offs);
+    if (nbuf){
+        p->buffer = nbuf;
+        p->head = (struct ddb_header*)nbuf;
+        p->size = p->offs;
+    }
 }
 
 static struct ddb_packed *buffer_init(void)
@@ -278,7 +287,8 @@ static int pack_codebook(struct ddb_packed *pack)
 }
 
 static struct ddb_entry *pack_hash(struct ddb_packed *pack,
-                                   struct ddb_map *keys_map)
+                                   struct ddb_map *keys_map,
+                                   uint64_t flags)
 {
     char *hash = NULL;
     struct ddb_entry *order = NULL;
@@ -292,7 +302,7 @@ static struct ddb_entry *pack_hash(struct ddb_packed *pack,
 
     if (pack->head->num_keys > DDB_HASH_MIN_KEYS){
         uint32_t hash_size = 0;
-        if (!(hash = ddb_build_cmph(keys_map, &hash_size)))
+        if (!(hash = ddb_build_cmph(keys_map, flags, &hash_size)))
             goto end;
         buffer_new_section(pack, 0);
         if (buffer_write_data(pack, hash, hash_size))
@@ -370,7 +380,7 @@ char *ddb_cons_finalize(struct ddb_cons *cons, uint64_t *length, uint64_t flags)
 
     DDB_TIMER_START
     pack->head->hash_offs = pack->offs;
-    if (!(order = pack_hash(pack, cons->keys_map)))
+    if (!(order = pack_hash(pack, cons->keys_map, flags)))
         goto err;
     DDB_TIMER_END("hash")
 
@@ -455,6 +465,7 @@ struct ddb_cons *ddb_cons_ddb(struct ddb *db)
     if (errno)
       goto error;
     ddb_free_cursor(vals);
+    vals = NULL;
   }
 
   if (errno)
@@ -479,17 +490,21 @@ void ddb_cons_free(struct ddb_cons *cons)
     struct ddb_entry key;
     uintptr_t *ptr;
 
-    ddb_map_free(cons->values_map);
-
-    if (!(cons->keys_map && (c = ddb_map_cursor_new(cons->keys_map))))
-        /* memory leak! not everything was freed */
+    if (!cons)
         return;
 
-    while (ddb_map_next_item_str(c, &key, &ptr))
-        ddb_deltalist_free((struct ddb_deltalist*)*ptr);
+    ddb_map_free(cons->values_map);
 
-    ddb_map_cursor_free(c);
-    ddb_map_free(cons->keys_map);
+    if (cons->keys_map){
+        if ((c = ddb_map_cursor_new(cons->keys_map))){
+            while (ddb_map_next_item_str(c, &key, &ptr))
+                ddb_deltalist_free((struct ddb_deltalist*)*ptr);
+            ddb_map_cursor_free(c);
+        }
+        /* if the cursor couldn't be allocated the deltalists leak,
+         * but the map and the constructor itself are still freed */
+        ddb_map_free(cons->keys_map);
+    }
     free(cons);
 }
 
@@ -504,27 +519,29 @@ int ddb_cons_merge_inverted(struct ddb_cons *outdb,
     struct ddb_cursor *key_cursor = NULL;
     struct ddb_cursor *value_cursor = NULL;
 
-    key_cursor = ddb_keys(indb);
-    while ((kentry = ddb_next(key_cursor, &errcode))){
+    if (!(key_cursor = ddb_keys(indb)))
+        return -1;
+
+    while (!result && (kentry = ddb_next(key_cursor, &errcode))){
         if (explicit_value){
-            ddb_cons_add(outdb, ventry, explicit_value);
+            result = ddb_cons_add(outdb, explicit_value, kentry);
         } else {
-            value_cursor = ddb_getitem(indb, kentry);
-            while ((ventry = ddb_next(value_cursor, &errcode))) {
-                ddb_cons_add(outdb, ventry, kentry);
+            if (!(value_cursor = ddb_getitem(indb, kentry))){
+                result = -1;
+                break;
             }
-            if (value_cursor != NULL) {
-                ddb_free_cursor(value_cursor);
-                value_cursor = NULL;
-            }
+            while ((ventry = ddb_next(value_cursor, &errcode)))
+                if ((result = ddb_cons_add(outdb, ventry, kentry)))
+                    break;
+            if (errcode)
+                result = -1;
+            ddb_free_cursor(value_cursor);
+            value_cursor = NULL;
         }
     }
-    if (key_cursor != NULL) {
-        ddb_free_cursor(key_cursor);
-    }
-    if (value_cursor != NULL){
-        ddb_free_cursor(value_cursor);
-    }
+    if (errcode)
+        result = -1;
+    ddb_free_cursor(key_cursor);
     return result;
 }
 
@@ -539,27 +556,29 @@ int ddb_cons_merge(struct ddb_cons *outdb,
     struct ddb_cursor *key_cursor = NULL;
     struct ddb_cursor *value_cursor = NULL;
 
-    key_cursor = ddb_keys(indb);
-    while ((kentry = ddb_next(key_cursor, &errcode))){
+    if (!(key_cursor = ddb_keys(indb)))
+        return -1;
+
+    while (!result && (kentry = ddb_next(key_cursor, &errcode))){
         if (explicit_value){
-            ddb_cons_add(outdb, kentry, explicit_value);
+            result = ddb_cons_add(outdb, kentry, explicit_value);
         } else {
-            value_cursor = ddb_getitem(indb, kentry);
-            while ((ventry = ddb_next(value_cursor, &errcode))) {
-                ddb_cons_add(outdb, kentry, ventry);
+            if (!(value_cursor = ddb_getitem(indb, kentry))){
+                result = -1;
+                break;
             }
-            if (value_cursor != NULL) {
-                ddb_free_cursor(value_cursor);
-                value_cursor = NULL;
-            }
+            while ((ventry = ddb_next(value_cursor, &errcode)))
+                if ((result = ddb_cons_add(outdb, kentry, ventry)))
+                    break;
+            if (errcode)
+                result = -1;
+            ddb_free_cursor(value_cursor);
+            value_cursor = NULL;
         }
     }
-    if (key_cursor != NULL) {
-        ddb_free_cursor(key_cursor);
-    }
-    if (value_cursor != NULL){
-        ddb_free_cursor(value_cursor);
-    }
+    if (errcode)
+        result = -1;
+    ddb_free_cursor(key_cursor);
     return result;
 }
 int ddb_cons_add(struct ddb_cons *db,

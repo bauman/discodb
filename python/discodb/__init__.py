@@ -21,13 +21,15 @@ except ImportError as imp_err:
     if "libcmph" in str(imp_err):
         stderr.write("----------------------------------------------------\n"
                      f"{RED}DiscoDB import Error{NC}:\n"
-                     f"       {RED}libcmph{NC} not found on system, \n"
-                     f"       please obtain system-wide libcmph\n"
-                     f"       to comply with LGPL License\n"
-                     "            apt-get install libcmph0\n"
-                     "            apk add libcmph\n"
-                     "            dnf/yum install cmph (third party)\n"
-                     "            brew install libcmph (third party)\n"
+                     f"       {RED}libcmph{NC} not found, \n"
+                     f"       it is linked dynamically to comply with\n"
+                     f"       the LGPL License.\n"
+                     "       Released wheels bundle it, so this usually means\n"
+                     "       a local build against a libcmph that has since\n"
+                     "       moved. Build the pinned release with:\n"
+                     "            sudo ./scripts/build-cmph.sh\n"
+                     "       or point the build at an existing one with\n"
+                     "       CMPH_PREFIX=/path/to/prefix\n"
                      "----------------------------------------------------\n")
     elif "libdisco" in str(imp_err):
         stderr.write("-----------------------------------------------------------\n"

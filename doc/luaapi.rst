@@ -8,14 +8,12 @@ The lua API links against libdiscodb at runtime and provides a thin wrapper to t
 
 This api is currently **read only**
 
-The following examples demonstrate a prebuilt ddb obtained using
+The following examples use a database built from the mythology fixture in the
+repository, so there is nothing to download:
 
 .. code-block:: bash
 
-    wget http://pkgs.bauman.space/discodb/myths.ddb -O /tmp/myths.ddb`
-
-
-
+    ddb_create /tmp/myths.ddb src/tests/mythology.txt
 
 
 Basic discodb wrapper for Lua.

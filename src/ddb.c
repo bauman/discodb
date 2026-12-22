@@ -416,7 +416,7 @@ int ddb_free_cursor(struct ddb_cursor *c)
             if (c->cursor.cnf.terms){
                 int i = c->cursor.cnf.num_terms;
                 while (i--)
-                    free(c->cursor.cnf.terms[i].cursor);
+                    ddb_free_cursor(c->cursor.cnf.terms[i].cursor);
             }
             free(c->cursor.cnf.clauses);
             free(c->cursor.cnf.terms);
@@ -461,6 +461,16 @@ int ddb_error(const struct ddb *db, const char **errstr)
     if (errstr)
         *errstr = ERR_STR[db->errno];
     return db->errno;
+}
+
+const char *ddb_hash_algo_name(const struct ddb *db)
+{
+    if (!HASFLAG(db, F_HASH))
+        return "none";
+    /* cmph_pack() stores the algorithm id in the first word of the
+     * packed hash, which is how any reader can load any database */
+    uint32_t id = *(const uint32_t*)db->hash;
+    return id < CMPH_COUNT ? cmph_names[id]: "unknown";
 }
 
 void ddb_features(const struct ddb *db, ddb_features_t features)

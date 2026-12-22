@@ -40,6 +40,7 @@ static PyObject * DiscoDB_unique_values(DiscoDB *);
 static PyObject * DiscoDB_query        (DiscoDB *, PyObject *, PyObject *);
 
 /* Serialization / Deserialization Informal Protocol */
+static PyObject * DiscoDB_hash_algo   (DiscoDB *);
 static PyObject * DiscoDB_dump_dict   (DiscoDB *);
 static PyObject * DiscoDB_dumps   (DiscoDB *);
 static PyObject * DiscoDB_dump    (DiscoDB *, PyObject *);
@@ -86,6 +87,7 @@ static        void              ddb_cons_dealloc        (struct ddb_cons *);
 static        void              ddb_cursor_dealloc      (struct ddb_cursor *);
 static        void              ddb_query_clause_dealloc(struct ddb_query_clause *, uint32_t);
 static        int               ddb_has_error           (struct ddb *);
+static        int               ddb_size_to_entry       (Py_ssize_t, struct ddb_entry *);
 static        int               ddb_string_to_entry     (PyObject *, struct ddb_entry *);
 
 #define DiscoDB_CLEAR(op) do { free(op); op = NULL; } while(0)

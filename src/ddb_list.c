@@ -30,12 +30,18 @@ void ddb_list_free(struct ddb_list *list)
 struct ddb_list *ddb_list_append(struct ddb_list *list, uintptr_t e)
 {
     if (list->i == list->size){
+        struct ddb_list *nlist;
+        uint32_t nsize;
         if (list->size >= UINT32_MAX - LIST_INCREMENT)
-            list->size = UINT32_MAX;
+            nsize = UINT32_MAX;
         else
-            list->size += LIST_INCREMENT;
-        if (!(list = realloc(list, sizeof(struct ddb_list) + (uint64_t)list->size * 8)))
+            nsize = list->size + LIST_INCREMENT;
+        /* on failure the original list must stay intact and valid */
+        if (!(nlist = realloc(list,
+                sizeof(struct ddb_list) + (uint64_t)nsize * 8)))
             return NULL;
+        list = nlist;
+        list->size = nsize;
     }
     if (list->i == UINT32_MAX)
         return NULL;

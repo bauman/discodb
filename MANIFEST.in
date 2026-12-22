@@ -1,3 +1,16 @@
-# required to compile
+# Headers the extension needs at compile time (the .c files come along
+# automatically as Extension sources).
 include python/discodbmodule.h
 include src/*.h
+
+# Building from an sdist needs the libcmph bootstrap, since no distro package
+# is used -- see scripts/build-cmph.sh and cmph.pin.
+include cmph.pin
+include scripts/build-cmph.sh
+include scripts/smoke-test.py
+
+# The C library build, for anyone building libdiscodb from the sdist.
+include CMakeLists.txt
+include cmake/*.cmake
+include DISCODB_LICENSING.txt
+include README.md

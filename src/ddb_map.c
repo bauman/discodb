@@ -52,29 +52,40 @@ static uintptr_t *new_item(
     const struct ddb_entry *str_key,
     uint32_t int_key)
 {
-    if (map->num_items < map->max_num_items)
-        ++map->num_items;
-    else
+    struct ddb_list *keys;
+    uintptr_t key;
+
+    /* leaf is NULL if lookup_leaf failed to allocate the trie node */
+    if (!leaf || map->num_items >= map->max_num_items)
         return NULL;
 
-    if (++leaf->num_items > leaf->size){
-        leaf->size += LEAF_SIZE_INCREMENT;
-        if (!(leaf->items = realloc(leaf->items,
-                leaf->size * sizeof(struct ddb_map_item))))
+    if (str_key){
+        char *copy = ddb_membuffer_copy_ns(
+            map->key_buffer, str_key->data, str_key->length);
+        if (!copy)
             return NULL;
+        key = (uintptr_t)copy;
+    }else
+        key = int_key;
+
+    if (leaf->num_items + 1 > leaf->size){
+        struct ddb_map_item *items = realloc(leaf->items,
+            (leaf->size + LEAF_SIZE_INCREMENT) * sizeof(struct ddb_map_item));
+        if (!items)
+            return NULL;
+        leaf->items = items;
+        leaf->size += LEAF_SIZE_INCREMENT;
     }
 
-    struct ddb_map_item *item = &leaf->items[leaf->num_items - 1];
-    if (str_key)
-        item->key = (intptr_t)ddb_membuffer_copy_ns(
-            map->key_buffer, str_key->data, str_key->length);
-    else
-        item->key = int_key;
-
-    if (!(map->keys = ddb_list_append(map->keys, item->key)))
+    /* the list must not be lost if append needs to grow and fails */
+    if (!(keys = ddb_list_append(map->keys, key)))
         return NULL;
+    map->keys = keys;
 
+    struct ddb_map_item *item = &leaf->items[leaf->num_items++];
+    item->key = key;
     item->value = 0;
+    ++map->num_items;
     return &item->value;
 }
 
@@ -86,6 +97,8 @@ static uintptr_t *lookup_leaf(
     struct leaf **leafout)
 {
     uint32_t idx = IDX1(hash);
+    if (leafout)
+        *leafout = NULL;
     if (!map->leaves[idx])
         if (!(map->leaves[idx] = calloc(256, sizeof(struct leaf))))
             return NULL;

@@ -1,8 +1,17 @@
 [project]
 name = "pydiscodb"  # another project is using DiscoDB name
-version = "0.9.5"
+version = "0.9.6"
 description = "An efficient, immutable, persistent mapping object."
+# Becomes the PyPI project page. The .md suffix sets text/markdown.
+readme = "README.md"
 requires-python = ">=3.9"
+license = "BSD-3-Clause"
+# DISCODB_LICENSING.txt is DiscoDB's own license. The CMPH-* files are cmph's,
+# written at build time by scripts/build-cmph.sh -- every wheel bundles libcmph
+# (auditwheel/delocate vendor it no matter where it came from), so every wheel
+# has to carry cmph's terms too. The glob matches nothing in builds with no
+# bundled library, such as the sdist.
+license-files = ["DISCODB_LICENSING.txt", "CMPH-*.txt"]
 dependencies = []
 authors = [
     {name='Nokia Research Center'}
@@ -12,26 +21,47 @@ maintainers = [
 ]
 
 [tool.setuptools.packages.find]
-where = ["python", "src"]
+# Only the importable package ships. Without the include filter, src/tests and
+# python/util are picked up as top-level "tests" and "util" packages and land
+# in site-packages, where they collide with anything else of that name.
+where = ["python"]
+include = ["discodb*"]
 
 [build-system]
-requires = ["setuptools>=61"]
+# >=77 for PEP 639 SPDX license metadata (license / license-files in [project]).
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 
-[tool.cibuildwheel.linux]
-# This command runs for the manylinux containers (based on CentOS).
-before-all = "dnf install -y check && rpm -ivh https://mirror.team-cymru.com/remi/enterprise/remi-release-8.rpm && dnf update -y && dnf install --enablerepo=remi -y cmph-devel cmph"
-archs = ["x86_64"]
+[tool.cibuildwheel]
+# libcmph is built from upstream source on every platform rather than installed
+# from a distro package. That is not a preference: neither EPEL nor remi ship
+# cmph for aarch64, so a source build is the only way to produce a manylinux
+# aarch64 wheel at all. Building it the same way everywhere also keeps all
+# wheels on identical library sources. See scripts/build-cmph.sh.
+before-all = "bash {project}/scripts/build-cmph.sh"
 
+# Point setuptools at that install explicitly. /usr/local happens to be on the
+# compiler's default search path on both Linux and macOS, but relying on that
+# would make a broken build look like a mysterious missing header.
+environment = { CMPH_PREFIX = "/usr/local" }
+
+# Prove the bundled libcmph actually loads on the target, not just that the
+# extension compiled. Skipped automatically for non-native architectures.
+test-command = "python {project}/scripts/smoke-test.py"
+
+[tool.cibuildwheel.linux]
+# "auto" = this runner's native architecture. CI gives x86_64 and aarch64 a
+# runner each (see .github/workflows/wheels.yml), so both get built natively
+# and nothing goes through QEMU emulation.
+archs = ["auto"]
 
 [tool.cibuildwheel.macos]
-before-all = "brew install libcmph"
+# Two differences from Linux:
+#  - before-all runs once per platform, not once per architecture, so build one
+#    multi-arch libcmph that satisfies arm64, x86_64 and universal2 at once;
+#  - it runs as the runner user rather than as root in a container, and
+#    /usr/local is root-owned on Apple silicon, hence sudo. "sudo env" because
+#    plain sudo would drop CMPH_ARCHS.
+before-all = "sudo env CMPH_ARCHS='arm64 x86_64' bash {project}/scripts/build-cmph.sh"
 archs = ["x86_64", "universal2", "arm64"]
-
-
-[[tool.cibuildwheel.overrides]]
-select = "*-musllinux*"
-# This command runs for the musllinux containers (based on Alpine Linux).
-before-all = "apk update && apk add libcmph cmph-dev"
-archs = ["x86_64"]

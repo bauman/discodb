@@ -12,7 +12,7 @@ static void read_pairs(FILE *in, struct ddb_cons *db)
     char val[MAX_KV_SIZE];
     uint32_t lc = 0;
 
-    while(fscanf(in, "%s %s\n", key, val) == 2){
+    while(fscanf(in, "%1048575s %1048575s\n", key, val) == 2){
         struct ddb_entry key_e = {.data = key, .length = strlen(key)};
         struct ddb_entry val_e = {.data = val, .length = strlen(val)};
         if (ddb_cons_add(db, &key_e, &val_e)){
@@ -30,7 +30,7 @@ static void read_keys(FILE *in, struct ddb_cons *db)
     char key[MAX_KV_SIZE];
     uint32_t lc = 0;
 
-    while(fscanf(in, "%s\n", key) == 1){
+    while(fscanf(in, "%1048575s\n", key) == 1){
         struct ddb_entry key_e = {.data = key, .length = strlen(key)};
         if (ddb_cons_add(db, &key_e, NULL)){
             fprintf(stderr, "Adding '%s' failed\n", key);

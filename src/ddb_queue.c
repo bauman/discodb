@@ -25,8 +25,10 @@ struct ddb_queue *ddb_queue_new(uint32_t max_length)
         return NULL;
     if (!(q = malloc(sizeof(struct ddb_queue))))
         return NULL;
-    if (!(q->q = malloc(max_length * sizeof(void*))))
+    if (!(q->q = malloc(max_length * sizeof(void*)))){
+        free(q);
         return NULL;
+    }
     q->max = max_length;
     q->head = q->tail = q->count = 0;
     return q;

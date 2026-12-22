@@ -84,22 +84,27 @@ static struct dsegment *segment_full(struct ddb_deltalist *d)
 static struct dsegment *grow_segment(struct ddb_deltalist *d)
 {
     struct dsegment *s = d->head;
+    struct dsegment *n;
+    uint16_t nsize;
     switch (s->size){
         case 0:
-            s->size = 4;
+            nsize = 4;
             break;
         case 32768:
-            s->size = UINT16_MAX;
+            nsize = UINT16_MAX;
             break;
         case UINT16_MAX:
             return segment_full(d);
         default:
-            s->size *= 2;
+            nsize = s->size * 2;
     }
-    if (!(s = realloc(s, sizeof(struct dsegment) + s->size * 2)))
+    /* size must not be updated before the memory actually exists:
+     * the segment stays live (and appendable) if realloc fails */
+    if (!(n = realloc(s, sizeof(struct dsegment) + (uint32_t)nsize * 2)))
         return NULL;
-    d->head = s;
-    return s;
+    n->size = nsize;
+    d->head = n;
+    return n;
 }
 
 static struct dsegment *matching_segment(struct ddb_deltalist *d, valueid_t e)

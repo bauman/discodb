@@ -9,35 +9,37 @@ on:
 jobs:
   build:
     runs-on: ${{ matrix.os }}
+    # Where the Build libcmph step below installs to; setup.py reads this.
+    env:
+      CMPH_PREFIX: /usr/local
     strategy:
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm] # Specify macOS as the operating system
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
         python-version: ['3.9', '3.10', '3.11', '3.12'] # Define Python versions to test
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup C/C++ build environment (optional, if specific tools are needed)
+      - name: Setup C/C++ build environment
         run: |
           sudo apt-get update # Update package lists
-          sudo apt-get install build-essential cmake wget libcmph-dev -y 
+          sudo apt-get install build-essential cmake -y
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Collect Test Files
-        run: |
-          wget http://pkgs.bauman.space/discodb/sample.ddb -O /tmp/sample.ddb;
-          wget http://pkgs.bauman.space/discodb/animals.ddb -O /tmp/animals.ddb;
-          wget http://pkgs.bauman.space/discodb/cjk.ddb -O /tmp/cjk.ddb;
-          wget http://pkgs.bauman.space/discodb/myths.ddb -O /tmp/myths.ddb;
+      # No libcmph package is installed: CMake fetches and builds the pinned
+      # upstream release itself. The wheel build goes through setuptools rather
+      # than CMake, so it needs its own copy -- the same script, same pin.
+      - name: Build libcmph from upstream source
+        run: sudo ./scripts/build-cmph.sh
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install build wheel pytest cibuildwheel
+          python -m pip install build wheel pytest sphinx
 
       - name: Configure and Build
         run: |
@@ -45,6 +47,7 @@ jobs:
           cd cmake-build
           cmake -DCMAKE_INSTALL_PREFIX=$(pwd)/usr -DCMAKE_BUILD_TYPE=Release .. 
           cmake --build .
+          ctest --output-on-failure
           cmake --install .
           cd ..
           python3 -m build
@@ -53,9 +56,40 @@ jobs:
           python3 test.py
           pytest test_merge.py
 
+      - name: Documentation doctests
+        # every example in doc/*.rst is executed against the wheel installed
+        # above, so the documented outputs cannot drift from the code
+        run: |
+          python3 -m sphinx -b doctest doc doc/.build/doctest
 
-#      - name: Upload wheels
-#        uses: actions/upload-artifact@v4
-#        with:
-#          name: wheels
-#          path: wheelhouse/*.whl
+  # The default build fetches and builds cmph. The system-cmph path is the one
+  # distro packagers use and the one that redistributes nothing, so give it a
+  # cheap leg of its own -- an untested build mode rots.
+  system-cmph:
+    name: Build against a system libcmph
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools and libcmph
+        run: |
+          sudo apt-get update
+          sudo apt-get install build-essential cmake pkg-config libcmph-dev -y
+
+      - name: Configure, build and test
+        run: |
+          cmake -S . -B cmake-build-system \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_INSTALL_PREFIX=$(pwd)/cmake-build-system/usr \
+                -Duse-system-cmph=ON
+          cmake --build cmake-build-system
+          ctest --test-dir cmake-build-system --output-on-failure
+          cmake --install cmake-build-system
+
+      - name: Installed tree must not redistribute the system libcmph
+        run: |
+          ls -l cmake-build-system/usr/lib/
+          if ls cmake-build-system/usr/lib/libcmph* >/dev/null 2>&1; then
+            echo "::error::system libcmph was copied into the install tree"
+            exit 1
+          fi

@@ -294,9 +294,11 @@ int ddb_compress(const struct ddb_map *codemap, const char *src,
     const uint64_t worstcase = 1 + 8 + ((1 + src_len) * 1.125);
     uint64_t offs = 3; /* length residual takes the first 3 bits */
     if (*buf_len < worstcase){
-        *buf_len = worstcase;
-        if (!(*buf = realloc(*buf, *buf_len)))
+        char *nbuf = realloc(*buf, worstcase);
+        if (!nbuf)
             return -1;
+        *buf = nbuf;
+        *buf_len = worstcase;
     }
     memset(*buf, 0, worstcase);
 
@@ -365,9 +367,11 @@ int ddb_decompress(
     while (offs < num_bits){
         uint32_t val = read_bits(src, offs, 17);
         if (k + 4 > *buf_len){
-            *buf_len += 1024 * 1024;
-            if (!(*buf = p = realloc(*buf, *buf_len)))
+            char *nbuf = realloc(*buf, *buf_len + 1024 * 1024);
+            if (!nbuf)
                 return -1;
+            *buf = p = nbuf;
+            *buf_len += 1024 * 1024;
         }
         if (val & 1){
             val >>= 1;

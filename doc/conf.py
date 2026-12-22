@@ -44,20 +44,32 @@ master_doc = 'index'
 
 # General substitutions.
 project = 'DiscoDB'
-copyright = '2008-2012, Nokia Corporation and the Disco Project  2014-2021, Bauman with commits from goller'
+copyright = ('2008-2012, Nokia Corporation and the Disco Project  '
+             '2014-2026, Bauman with commits from goller')
 
 if on_rtd:
     MOCK_MODULES = ['discodb._discodb']
     for mod_name in MOCK_MODULES:
         sys.modules[mod_name] = mock.Mock()
-else:
-# The default replacements for |version| and |release|, also used in various
-# other places throughout the built documents.
-#
+
+# The replacements for |version| and |release|, taken from the installed
+# package so they cannot drift from pyproject.toml.
+try:
+    from importlib.metadata import version as _pkg_version
+    release = _pkg_version('pydiscodb')
+except Exception:
+    # not installed (e.g. a docs-only checkout): fall back to pyproject.toml
+    import re
+    _toml = os.path.join(os.path.dirname(__file__), '..', 'pyproject.toml')
+    try:
+        with open(_toml) as _f:
+            release = re.search(r'^version\s*=\s*"([^"]+)"', _f.read(),
+                                re.M).group(1)
+    except Exception:
+        release = 'unknown'
+
 # The short X.Y version.
-    version = '%DISCODB_VERSION%'
-# The full version, including alpha/beta/rc tags.
-    release = '%DISCODB_RELEASE%'
+version = '.'.join(release.split('.')[:2])
 
 # There are two options for replacing |today|: either, you set today to some
 # non-false value, then it is used:

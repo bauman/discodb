@@ -1,4 +1,3 @@
-
 .. _discodb:
 
 :mod:`discodb` -- An efficient, immutable, persistent mapping object
@@ -27,6 +26,9 @@ is known when DiscoDB is built, which makes it possible to use `perfect
 hashing <http://en.wikipedia.org/wiki/Perfect_hash_function>`_ for fast
 *O(1)* key lookups. Specifically, DiscoDB relies on the `CMPH library
 <http://cmph.sourceforge.net/>`_ for building minimal perfect hash functions.
+Which of CMPH's algorithms is used can be chosen per database; the default is
+the one that measures smallest and fastest (see :ref:`finalize options
+<finalize_options>` in the Python API).
 
 DiscoDB compresses values first by replacing duplicate entries with references
 to a singe unique entry and then by compressing unique entries with a fast
@@ -43,53 +45,107 @@ The format of a DiscoDB file essentially looks like this:
 
 The benefits of these properties are realized when you need repeated,
 random-access to data, especially when the dataset is too large to fit in
-memory at once. DiscoDBs are a key component in Disco's builtin distributed
-indexing system, `discodex`_.
+memory at once.
 
 Install
 -------
 
+DiscoDB links the `CMPH library <http://cmph.sourceforge.net/>`_ (v2.0.2 is
+the pinned version) dynamically. It is deliberately **not** vendored, so that
+DiscoDB's own license stays clean.
+
+Nothing needs installing by hand: the builds fetch the pinned release from
+upstream, verify it against a SHA-256, and build it from source. The released
+wheels already carry it, so ``pip install pydiscodb`` needs nothing extra.
+
+Building from a checkout without a libcmph of your own:
+
 .. code-block:: bash
 
-    mkdir cmake-release && cd cmake-release;
-    cmake -DCMAKE_BUILD_TYPE=Release ..;
-    make;
-    make test;
-    sudo install libdiscodb.so /usr/lib/libdiscodb.so ;
-    sudo install ../src/*.h /usr/include/. ;
+    sudo ./scripts/build-cmph.sh   # any platform; installs into /usr/local
 
-to install the python wrapper
+To build against a libcmph you already have, set ``CMPH_PREFIX`` instead
+(for example ``CMPH_PREFIX=/opt/homebrew``).
+
+Python
+~~~~~~
+
+The package is on PyPI as **pydiscodb** - the ``discodb`` name was already
+taken. The module you import is still ``discodb``:
 
 .. code-block:: bash
 
-    cd python
-    python setup.py build
+    pip install pydiscodb
 
+To build it from a checkout instead:
 
-DiscoDB requires `CMPH library v0.9 or newer
-<http://cmph.sourceforge.net/>`_ (``libcmph-dev`` in Debian) (``cmph-dev`` for headers and ``libcmph0`` for libs on ubuntu) (``cmph-dev`` for headers ``libcmph`` for libs on alpine).
+.. code-block:: bash
 
+    python3 -m build
+    python3 -m pip install dist/*.whl
+
+C library and command line tools
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: bash
+
+    mkdir cmake-build && cd cmake-build
+    cmake -DCMAKE_INSTALL_PREFIX=/usr/local -DCMAKE_BUILD_TYPE=Release ..
+    cmake --build .
+    ctest
+    cmake --install .
+
+This installs ``libdiscodb``, the public headers, and the command line tools
+``ddb_create``, ``ddb_query``, ``ddb_merge`` and ``ddb_invert``
+(see :ref:`cli`).
+
+Two options are worth knowing about:
+
+``-Duse-system-cmph=ON``
+    Link a libcmph that is already installed rather than building the pinned
+    release, and install nothing of it. The default bundles CMPH, which is
+    convenient but means the build redistributes an LGPL library; this option
+    is the one to use for distro packaging, where libcmph is packaged
+    separately. See the comment at the top of ``cmake/Cmph.cmake``.
+
+``-Dlgpl-is-ok=ON``
+    Use the original LGPL ``SuperFastHash`` key hash instead of the
+    permissively licensed default.
 
 Example
 -------
 
-Here is a simple example that builds a simple discodb and queries it::
+Here is a simple example that builds a simple discodb and queries it.
+Note that keys and values are **bytes**:
 
-    from discodb import DiscoDB, Q
+.. testsetup:: index
 
-    data = {b'mammals': [b'cow', b'dog', b'cat', b'whale'],
-            b'pets': [b'dog', b'cat', b'goldfish'],
-            b'aquatic': [b'goldfish', b'whale']}
+    import os, tempfile
+    os.chdir(tempfile.mkdtemp())
 
-    db = DiscoDB(data) # create an immutable discodb object
+.. doctest:: index
 
-    print(list(db.keys())) # => mammals, aquatic, pets
-    print(list(db[b'pets'])) # => dog, cat, goldfish
-    print(list(db.query(Q.parse('mammals & aquatic')))) # => whale
-    print(list(db.query(Q.parse('pets & ~aquatic')))) # => dog, cat
-    print(list(db.query(Q.parse('pets | aquatic')))) # => dog, cat, whale, goldfish
+    >>> from discodb import DiscoDB, Q
 
-    db.dump(file('animals.db', 'w')) # dump discodb to a file
+    >>> data = {b'mammals': [b'cow', b'dog', b'cat', b'whale'],
+    ...         b'pets': [b'dog', b'cat', b'goldfish'],
+    ...         b'aquatic': [b'goldfish', b'whale']}
+
+    >>> db = DiscoDB(data)  # create an immutable discodb object
+
+    >>> sorted(db.keys())
+    [b'aquatic', b'mammals', b'pets']
+    >>> sorted(db[b'pets'])
+    [b'cat', b'dog', b'goldfish']
+    >>> sorted(db.query(Q.parse('mammals & aquatic')))
+    [b'whale']
+    >>> sorted(db.query(Q.parse('pets & ~aquatic')))
+    [b'cat', b'dog']
+    >>> sorted(db.query(Q.parse('pets | aquatic')))
+    [b'cat', b'dog', b'goldfish', b'whale']
+
+    >>> with open('animals.ddb', 'wb') as f:  # dump discodb to a file
+    ...     db.dump(f)
 
 For more detailed information on querying, see :mod:`discodb.query`.
 
@@ -110,13 +166,17 @@ Notes
   disable compression explicitly, e.g. if your values are already compressed, by
   setting ``disable_compression=True`` in the DiscoDB constructor.
 
+- Databases with fewer than 25 keys skip the perfect hash entirely and are
+  scanned linearly, which is why :meth:`discodb.DiscoDB.hash_algo` reports
+  ``'none'`` for small databases.
+
 - Value lists can be empty, in which case DiscoDB becomes an efficient set
   data structure.
 
-- Keys and values can be arbitrary byte sequences or strings (see size limitations
-  below). For instance, you can save a serialized DiscoDB, as produced by
-  :meth:`discodb.DiscoDB.dumps`, in another DiscoDB to build a tree of
-  DiscoDBs!
+- Keys and values are arbitrary byte sequences (see size limitations
+  below); :class:`str` is rejected. For instance, you can save a serialized
+  DiscoDB, as produced by :meth:`discodb.DiscoDB.dumps`, in another DiscoDB to
+  build a tree of DiscoDBs!
 
 - If any of the keys contains duplicate values, the whole DiscoDB is tagged to
   contain `multisets <http://en.wikipedia.org/wiki/Multiset>`_. In the multiset
@@ -133,10 +193,10 @@ Notes
     - Maximum size of a DiscoDB object, 2\ :sup:`64` bytes
 
   In many cases it makes sense to have several (distributed) small or
-  medium-size DiscoDBs with millions of keys at most, as created by
-  `discodex`_, instead of having a single DiscoDB with hundreds
-  of millions of keys and values, although it is technically possible.
-  Run your own benchmarks to find the optimal size for your application.
+  medium-size DiscoDBs with millions of keys at most, instead of having a
+  single DiscoDB with hundreds of millions of keys and values, although it is
+  technically possible. Run your own benchmarks to find the optimal size for
+  your application.
 
 Python API
 ----------
@@ -151,9 +211,9 @@ See Also
    :maxdepth: 2
    :caption: Contents:
 
-   index
    pythonapi
    capi
+   cli
    luaapi
    cnf
    query
@@ -164,4 +224,3 @@ See Also
 .. _conjunctive normal form: http://en.wikipedia.org/wiki/Conjunctive_normal_form
 .. _immutable: http://en.wikipedia.org/wiki/Immutable_object
 .. _persistent: http://en.wikipedia.org/wiki/Persistent_data_structure
-.. _discodex: http://github.com/discoproject/discodex

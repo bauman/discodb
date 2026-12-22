@@ -16,3 +16,19 @@ libdiscodb.*
 *.whl
 *.egg-info/
 
+# CMake build trees, including the staged upstream cmph sources that
+# cmake/Cmph.cmake extracts into <build>/cmph/
+cmake-build*/
+
+# cmph's license texts, copied out of the upstream tarball at build time by
+# scripts/build-cmph.sh so the wheel can ship them with the bundled library
+/CMPH-COPYING.txt
+/CMPH-LGPL-2.txt
+/CMPH-MPL-1.1.txt
+
+# Every developer can instruct claude in their own way
+CLAUDE.md
+.claude/
+
+# IDE project files (CLion/IntelliJ)
+.idea/
