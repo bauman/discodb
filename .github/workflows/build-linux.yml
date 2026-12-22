@@ -15,7 +15,9 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        python-version: ['3.9', '3.10', '3.11', '3.12'] # Define Python versions to test
+        # Must track the versions cibuildwheel builds wheels for (see
+        # pyproject.toml); otherwise we ship wheels the test suite never ran on.
+        python-version: ['3.9', '3.10', '3.11', '3.12', '3.13', '3.14']
 
     steps:
       - uses: actions/checkout@v4

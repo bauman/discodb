@@ -19,7 +19,9 @@
 #
 # On macOS, set CMPH_ARCHS to build a multi-architecture libcmph, e.g.
 # CMPH_ARCHS="arm64 x86_64" for a library that satisfies arm64, x86_64 and
-# universal2 wheel builds from a single run.
+# universal2 wheel builds from a single run. Set MACOSX_DEPLOYMENT_TARGET too
+# when the result will be bundled into a wheel -- otherwise the library records
+# the building machine's macOS version as its minimum and delocate rejects it.
 #
 set -euo pipefail
 

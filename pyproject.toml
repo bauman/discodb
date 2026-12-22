@@ -63,5 +63,12 @@ archs = ["auto"]
 #  - it runs as the runner user rather than as root in a container, and
 #    /usr/local is root-owned on Apple silicon, hence sudo. "sudo env" because
 #    plain sudo would drop CMPH_ARCHS.
-before-all = "sudo env CMPH_ARCHS='arm64 x86_64' bash {project}/scripts/build-cmph.sh"
+# MACOSX_DEPLOYMENT_TARGET must be the LOWEST target any wheel here uses (10.9,
+# for cp39-cp311 x86_64). delocate refuses to bundle a dylib whose minimum macOS
+# is higher than the wheel claims, and without this cmph inherits the runner's
+# own macOS version -- which is how the first 0.9.6 run failed, with a libcmph
+# requiring macOS 26 going into a macosx_10_9 wheel. A lower minimum than the
+# wheel is always fine, so one value covers 10.9/10.13/10.15/11.0. clang clamps
+# the arm64 slice to 11.0 by itself.
+before-all = "sudo env MACOSX_DEPLOYMENT_TARGET=10.9 CMPH_ARCHS='arm64 x86_64' bash {project}/scripts/build-cmph.sh"
 archs = ["x86_64", "universal2", "arm64"]
