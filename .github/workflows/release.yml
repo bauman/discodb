@@ -57,4 +57,10 @@ jobs:
       - name: List what will be uploaded
         run: ls -l dist/
 
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      # Pinned to an exact version, not the floating release/v1 branch: this is
+      # the step that can publish to PyPI, so what runs here should not change
+      # underneath us. NOTE: this repo restricts Actions to an allowlist, so
+      # bumping this version ALSO requires updating the allowed pattern under
+      # Settings -> Actions -> General, or the run fails before any job starts:
+      #   gh api -X PUT repos/bauman/discodb/actions/permissions/selected-actions
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
