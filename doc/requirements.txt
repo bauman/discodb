@@ -1,0 +1,8 @@
+# Docs-only dependencies, used by .readthedocs.yaml.
+#
+# The package itself is deliberately not installed: doc/conf.py mocks
+# discodb._discodb on Read the Docs, so no compiler or libcmph is needed.
+#
+# Capped below the next major so an upstream release cannot break the build
+# unattended — fail_on_warning makes new-version deprecation warnings fatal.
+sphinx>=7,<10
