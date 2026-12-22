@@ -109,10 +109,14 @@ pygments_style = 'sphinx'
 # Options for HTML output
 # -----------------------
 
-# The style sheet to use for HTML and HTML Help pages. A file of that name
-# must exist either in Sphinx' static/ path, or in one of the custom paths
-# given in html_static_path.
-html_style = 'sphinxdoc.css'
+# Read the Docs used to inject this theme automatically; since it stopped doing
+# that, the theme has to be declared here or Sphinx falls back to alabaster.
+# Installed via doc/requirements.txt.
+html_theme = 'sphinx_rtd_theme'
+
+# Deliberately NOT setting html_style. It overrides the theme's own stylesheet,
+# and the old value ('sphinxdoc.css') left the pages emitting one theme's markup
+# while loading another theme's CSS -- which is exactly how the rendering broke.
 
 # The name for this set of Sphinx documents.  If None, it defaults to
 # "<project> v<release> documentation".

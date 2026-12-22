@@ -6,3 +6,6 @@
 # Capped below the next major so an upstream release cannot break the build
 # unattended — fail_on_warning makes new-version deprecation warnings fatal.
 sphinx>=7,<10
+# The theme Read the Docs used to inject for us; now declared in conf.py and
+# installed explicitly, so local builds match what RTD publishes.
+sphinx-rtd-theme>=2,<4
