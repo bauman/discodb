@@ -1,0 +1,32 @@
+# Read the Docs build configuration.
+#
+# Required by RTD since 2023 — without this file no build runs at all, which is
+# half of why docs stalled at 0.9.1 (the other half was the incoming webhook
+# being rejected for having no secret).
+#
+# The C extension is NOT compiled here. doc/conf.py mocks discodb._discodb when
+# READTHEDOCS=True and puts python/ on sys.path, so autodoc imports the pure
+# Python package and needs neither a compiler nor libcmph. That keeps the docs
+# build independent of the wheel build.
+version: 2
+
+build:
+  os: ubuntu-24.04
+  tools:
+    python: "3.12"
+
+sphinx:
+  configuration: doc/conf.py
+  # A missing import makes autodoc warn and carry on, which is how the API
+  # section silently rendered empty for years. Treat warnings as errors so that
+  # failure is loud instead of invisible.
+  fail_on_warning: true
+
+python:
+  install:
+    - requirements: doc/requirements.txt
+
+# Build the other formats RTD offers from the same sources.
+formats:
+  - pdf
+  - epub

@@ -13,10 +13,17 @@
 
 import sys, os
 
-# If your extensions are in another directory, add it here. If the directory
-# is relative to the documentation root, use os.path.abspath to make it
-# absolute, like shown here.
-sys.path.insert(0, os.path.abspath('../src'))
+# Fallback so autodoc can import discodb when the package is NOT installed,
+# which is how Read the Docs builds these docs (conf.py mocks the C extension
+# there). The package lives in python/discodb; src/ holds only C sources, so
+# pointing at src -- as this once did -- left `.. automodule:: discodb`
+# silently emitting an empty API section.
+#
+# append(), never insert(0): when the package IS installed, as in CI before the
+# doctest build, site-packages must win. Putting the source tree first shadows
+# the installed package with one that has no compiled _discodb next to it, and
+# 91 of the 94 doctests fail.
+sys.path.append(os.path.abspath('../python'))
 
 # Python 3.3 has mock; use it.
 try: import mock
