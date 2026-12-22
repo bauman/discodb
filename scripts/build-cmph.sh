@@ -8,7 +8,7 @@
 #
 # This is what the wheel builds use (cibuildwheel's before-all, see
 # pyproject.toml), because those go through setuptools rather than CMake and so
-# cannot use cmake/BuildCmph.cmake. Both readers take their version and hash
+# cannot use cmake/Cmph.cmake. Both readers take their version and hash
 # from cmph.pin, so the two paths always build the same release.
 #
 # Distro packages are deliberately not used: no cmph exists for aarch64 in
@@ -34,7 +34,7 @@ done
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# cmph.pin is the single source of truth, shared with cmake/BuildCmph.cmake.
+# cmph.pin is the single source of truth, shared with cmake/Cmph.cmake.
 # shellcheck source=../cmph.pin
 . "$REPO_ROOT/cmph.pin"
 : "${CMPH_VERSION:?cmph.pin did not define CMPH_VERSION}"

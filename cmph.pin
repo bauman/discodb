@@ -4,7 +4,7 @@
 # DISCODB_LICENSING.txt. The tarball is fetched from the upstream project at
 # build time, verified against the SHA-256 below, and linked dynamically.
 #
-# Read by both cmake/BuildCmph.cmake and scripts/build-cmph.sh; this file is the
+# Read by both cmake/Cmph.cmake and scripts/build-cmph.sh; this file is the
 # only place the version and hash are recorded. To move to a new release, update
 # both values here and nothing else.
 #

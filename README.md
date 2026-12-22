@@ -19,7 +19,7 @@ Nothing needs installing by hand. The pinned upstream release recorded in
 `cmph.pin` is fetched from the [cmph project](https://sourceforge.net/projects/cmph/),
 checked against a SHA-256, and built from source:
 
-* the CMake build does it via `cmake/BuildCmph.cmake`;
+* the CMake build does it via `cmake/Cmph.cmake`;
 * the wheel builds do it via `scripts/build-cmph.sh`.
 
 Distro packages are deliberately not used. No cmph package exists for aarch64 in
