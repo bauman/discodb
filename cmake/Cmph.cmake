@@ -197,6 +197,13 @@ else()
             # libcmph.0.dylib.
             PATTERN "libcmph*${CMAKE_SHARED_LIBRARY_SUFFIX}*")
 
+    # Headers too, so the install prefix can be *built against* and not merely
+    # linked at runtime. Without these, setup_linked.py has libcmph but no
+    # cmph.h and needs a second prefix pointed at the staging directory.
+    install(DIRECTORY "${CMPH_INCLUDE_DIR}/"
+            DESTINATION include
+            FILES_MATCHING PATTERN "*.h")
+
     # Ship CMPH's license with the copy of CMPH we are shipping.
     install(DIRECTORY "${CMPH_INSTALL_DIR}/share/licenses/"
             DESTINATION share/licenses)

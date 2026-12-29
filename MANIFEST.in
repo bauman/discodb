@@ -6,6 +6,8 @@ include src/*.h
 # Building from an sdist needs the libcmph bootstrap, since no distro package
 # is used -- see scripts/build-cmph.sh and cmph.pin.
 include cmph.pin
+# Imported by setup.py at build time; an sdist without it cannot build.
+include cmph_build.py
 include scripts/build-cmph.sh
 include scripts/smoke-test.py
 

@@ -108,9 +108,43 @@ smoke test) and remove the package:
 PYTHON=python3.12 ./scripts/dev-install.sh
 ```
 
-`setup_linked.py` is an alternative that links the extension against a system-installed
-`libdiscodb` shared library instead of compiling the sources in; use it only when
-`libdiscodb` is already installed system-wide.
+### Building the C library and the wrapper separately
+
+If you build the C library with CMake first, the Python build finds the libcmph
+CMake produced -- no environment variables needed:
+
+```bash
+cmake -S . -B cmake-build -DCMAKE_INSTALL_PREFIX=$PWD/cmake-build/usr
+cmake --build cmake-build && cmake --install cmake-build
+python3 -m build                       # picks up cmake-build/usr automatically
+```
+
+The build prints which libcmph it chose, so linking the wrong one is visible
+rather than silent:
+
+```
+cmph: CMake build tree /path/to/repo/cmake-build/usr
+    include: .../cmake-build/usr/include
+    lib    : .../cmake-build/usr/lib
+    rpath  : -Wl,-rpath,.../cmake-build/usr/lib
+```
+
+Search order is `CMPH_PREFIX`, then a CMake build tree in the repo, then
+pkg-config, then Homebrew. An `-rpath` is recorded for any non-system prefix;
+without it the extension links fine and then fails on `import discodb`, because
+the staged libcmph is not on the loader's default search path.
+
+`setup_linked.py` links the extension against an already-built `libdiscodb`
+instead of compiling the C sources into it. It uses the same discovery, with
+`DISCODB_PREFIX` alongside `CMPH_PREFIX`, so after the `cmake --install` above:
+
+```bash
+python3 setup_linked.py bdist_wheel      # both libraries from cmake-build/usr
+```
+
+This needs `cmake --install`, unlike the default build: the install prefix is
+what carries `discodb.h`, `libdiscodb`, and -- because `cmake/Cmph.cmake`
+installs them alongside -- `cmph.h` and `libcmph`.
 
 Building the C library and CLI tools (CMake)
 --------------------------------------------

@@ -6,52 +6,38 @@ This is what `python3 -m build` and the cibuildwheel wheel builds use.
 setup.py is a symlink to this file. See setup_linked.py for the variant that
 links against an installed libdiscodb instead.
 
-libcmph is located by cmph_dirs() below. In CI it is built from upstream source
-into /usr/local by scripts/build-cmph.sh (cibuildwheel's before-all), which is
-already on the compiler's default search path; CMPH_PREFIX covers the case
-where it was installed somewhere else:
+libcmph is located by cmph_build.find_cmph(); that module documents the search
+order. In short: CMPH_PREFIX wins, then a CMake build tree in this repo, then
+pkg-config, then Homebrew. So after building the C library, the wrapper picks up
+the libcmph CMake just built, with no variable to remember:
 
-    ./scripts/build-cmph.sh --prefix=/tmp/cmph
-    CMPH_PREFIX=/tmp/cmph python3 -m build
+    cmake -S . -B cmake-build && cmake --build cmake-build
+    python3 -m build
+
+To force a particular one instead:
+
+    CMPH_PREFIX=/opt/homebrew python3 -m build
+
+The chosen source is printed during the build -- the failure worth avoiding here
+is silently linking a system libcmph when you meant the one you just built.
 """
 import glob
 import os
-import subprocess
+import sys
 from pathlib import Path
+
+# PEP 517 build isolation does not put the project root on sys.path, so the
+# shared helper must be made importable before importing it.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cmph_build
 
 from setuptools import setup, Extension
 
 HERE = Path(__file__).parent
 
-
-def cmph_dirs():
-    """Return (include_dirs, library_dirs) for libcmph.
-
-    CMPH_PREFIX wins, then cmph.pc via pkg-config, then the usual prefixes.
-    Each is only a hint -- an empty result is fine when libcmph sits somewhere
-    the compiler already searches, such as /usr/local.
-    """
-    prefix = os.environ.get("CMPH_PREFIX")
-    if prefix:
-        return [os.path.join(prefix, "include")], [os.path.join(prefix, "lib")]
-
-    try:
-        cflags = subprocess.run(["pkg-config", "--cflags-only-I", "cmph"],
-                                capture_output=True, text=True, check=True).stdout
-        libs = subprocess.run(["pkg-config", "--libs-only-L", "cmph"],
-                              capture_output=True, text=True, check=True).stdout
-        includes = [f[2:] for f in cflags.split() if f.startswith("-I")]
-        libdirs = [f[2:] for f in libs.split() if f.startswith("-L")]
-        if includes or libdirs:
-            return includes, libdirs
-    except (OSError, subprocess.CalledProcessError):
-        pass
-
-    # Homebrew does not install into a default search path on Apple silicon.
-    return ["/opt/homebrew/include"], ["/opt/homebrew/lib"]
-
-
-cmph_includes, cmph_libdirs = cmph_dirs()
+cmph_includes, cmph_libdirs, cmph_origin = cmph_build.find_cmph(str(HERE))
+link_args = cmph_build.rpath_args(cmph_libdirs)
+cmph_build.report("cmph", cmph_origin, cmph_includes, cmph_libdirs, link_args)
 
 setup(
     ext_modules=[
@@ -61,6 +47,7 @@ setup(
             libraries=["cmph"],
             library_dirs=cmph_libdirs,
             include_dirs=[str(HERE / "src")] + cmph_includes,
+            extra_link_args=link_args,
         )
     ]
 )
