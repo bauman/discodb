@@ -65,17 +65,30 @@ local Entry = {
    },
 
    __tostring = function (entry)
+      -- Defence in depth: next() no longer returns NULL entries, but a NULL
+      -- struct ddb_entry * reaching here from anywhere else must not crash.
+      if entry == nil then
+         return "<null ddb_entry>"
+      end
       return ffi.string(entry.data, entry.length)
    end
 }
 
 local Cursor = {
    __index = {
+      -- Returns nil once the cursor is exhausted. ddb_next() signals the end
+      -- by returning NULL, and handing that back as a live cdata pointer makes
+      -- the very next tostring() dereference NULL and segfault -- which the
+      -- documented `for i = 1,#cur do cur:next() end` loop hides only as long as
+      -- the length matches exactly.
       next = function (cursor)
          local err = ffi.new('int[1]')
          local entry = ffi.C.ddb_next(cursor, err)
          if err[0] > 0 then
             error("ddb_next")
+         end
+         if entry == nil then
+            return nil
          end
          return entry
       end,
@@ -84,9 +97,12 @@ local Cursor = {
          return ffi.C.ddb_resultset_size(cursor)
       end,
 
+      -- NOTE: this consumes the cursor. ddb_cursor_count() counts by iterating
+      -- to exhaustion, so next() afterwards yields nothing. Take the count from
+      -- a fresh cursor if you still need to read the values.
       count = function (cursor)
          local err = ffi.new('int[1]')
-         local count = ffi.C.ddb_cursor_count(cursor)
+         local count = ffi.C.ddb_cursor_count(cursor, err)
          if err[0] > 0 then
             error("ddb_count")
          end

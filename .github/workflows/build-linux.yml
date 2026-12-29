@@ -25,7 +25,9 @@ jobs:
       - name: Setup C/C++ build environment
         run: |
           sudo apt-get update # Update package lists
-          sudo apt-get install build-essential cmake -y
+          # luajit so ctest exercises the Lua wrapper (lua/discodb.lua) rather
+          # than silently skipping it -- the test is guarded on find_program.
+          sudo apt-get install build-essential cmake luajit -y
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5

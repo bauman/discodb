@@ -159,3 +159,24 @@ add_test(NAME test11a_inspect_inverted
 set_tests_properties(test11a_inspect_inverted PROPERTIES FIXTURES_REQUIRED inverted_ddb)
 
 
+# The Lua wrapper (lua/discodb.lua) binds libdiscodb through LuaJIT's FFI, so it
+# needs a real luajit to exercise. Optional: no luajit, no test, rather than a
+# configure error -- it is not part of the primary Python workflow.
+#
+# The library path is passed explicitly instead of relying on LD_LIBRARY_PATH,
+# which also makes this work on macOS where the library is a .dylib.
+find_program(LUAJIT_EXECUTABLE luajit)
+if(LUAJIT_EXECUTABLE)
+    message(STATUS "LuaJIT: ${LUAJIT_EXECUTABLE} -- Lua wrapper test enabled")
+    add_test(NAME test20_lua_wrapper
+            COMMAND ${LUAJIT_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/lua/discotest.lua
+                    $<TARGET_FILE:discodb>
+                    myths.ddb
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(test20_lua_wrapper PROPERTIES FIXTURES_REQUIRED myths_ddb)
+else()
+    message(STATUS "LuaJIT not found -- skipping the Lua wrapper test")
+endif()
+
+
