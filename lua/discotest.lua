@@ -13,6 +13,10 @@
    .dylib. The database is expected to be built from src/tests/mythology.txt.
 ]]
 
+-- Unbuffered: if a call segfaults, the line naming it must already be out,
+-- otherwise the crash takes the diagnosis with it.
+io.stdout:setvbuf("no")
+
 local ffi = require("ffi")
 
 local libpath = arg[1] or "libdiscodb.so"
@@ -22,7 +26,13 @@ local dbpath = arg[2] or "/tmp/myths.ddb"
 local here = arg[0]:match("^(.*)[/\\][^/\\]*$") or "."
 package.path = here .. "/?.lua;" .. package.path
 
-ffi.load(libpath, true)  -- into the global namespace: discodb.lua uses ffi.C
+-- MUST stay referenced for the lifetime of the script. ffi.load returns a clib
+-- handle; drop it and the GC dlclose()s libdiscodb, after which a cursor's
+-- c->next function pointer refers to unmapped code and ddb_next jumps into
+-- nothing. On macOS that is a reliable EXC_BAD_ACCESS partway through a long
+-- iteration; Linux happens to survive it.
+local ddblib = ffi.load(libpath, true)  -- global namespace: discodb.lua uses ffi.C
+assert(ddblib, "failed to load " .. libpath)
 local discodb = require("discodb")
 
 local failures = 0
