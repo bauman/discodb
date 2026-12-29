@@ -159,24 +159,37 @@ add_test(NAME test11a_inspect_inverted
 set_tests_properties(test11a_inspect_inverted PROPERTIES FIXTURES_REQUIRED inverted_ddb)
 
 
-# The Lua wrapper (lua/discodb.lua) binds libdiscodb through LuaJIT's FFI, so it
-# needs a real luajit to exercise. Optional: no luajit, no test, rather than a
-# configure error -- it is not part of the primary Python workflow.
+# The Lua wrappers bind libdiscodb through LuaJIT's FFI, so they need a real
+# luajit to exercise. Optional: no luajit, no tests, rather than a configure
+# error -- Lua is not part of the primary Python workflow.
 #
-# The library path is passed explicitly instead of relying on LD_LIBRARY_PATH,
-# which also makes this work on macOS where the library is a .dylib.
+# Both are pointed at this build's library explicitly rather than relying on
+# LD_LIBRARY_PATH, which also makes them work on macOS where it is a .dylib.
+# They differ in how: the modern module loads the library itself and reads
+# DISCODB_LIBRARY, while the legacy module requires the caller to ffi.load it
+# and so takes the path as an argument.
 find_program(LUAJIT_EXECUTABLE luajit)
 if(LUAJIT_EXECUTABLE)
-    message(STATUS "LuaJIT: ${LUAJIT_EXECUTABLE} -- Lua wrapper test enabled")
+    message(STATUS "LuaJIT: ${LUAJIT_EXECUTABLE} -- Lua wrapper tests enabled")
+
     add_test(NAME test20_lua_wrapper
             COMMAND ${LUAJIT_EXECUTABLE}
                     ${CMAKE_CURRENT_SOURCE_DIR}/lua/discotest.lua
+                    myths.ddb
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(test20_lua_wrapper PROPERTIES
+            FIXTURES_REQUIRED myths_ddb
+            ENVIRONMENT "DISCODB_LIBRARY=$<TARGET_FILE:discodb>")
+
+    add_test(NAME test21_lua_legacy
+            COMMAND ${LUAJIT_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/lua/discotest_legacy.lua
                     $<TARGET_FILE:discodb>
                     myths.ddb
             WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
-    set_tests_properties(test20_lua_wrapper PROPERTIES FIXTURES_REQUIRED myths_ddb)
+    set_tests_properties(test21_lua_legacy PROPERTIES FIXTURES_REQUIRED myths_ddb)
 else()
-    message(STATUS "LuaJIT not found -- skipping the Lua wrapper test")
+    message(STATUS "LuaJIT not found -- skipping the Lua wrapper tests")
 endif()
 
 

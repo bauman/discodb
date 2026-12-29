@@ -25,7 +25,7 @@ jobs:
       - name: Setup C/C++ build environment
         run: |
           brew install cmake || brew upgrade cmake
-          # luajit so ctest exercises the Lua wrapper here too; verified
+          # luajit so ctest exercises the Lua wrappers here too; verified
           # working on Apple silicon.
           brew install luajit || brew upgrade luajit
 

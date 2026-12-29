@@ -1,8 +1,18 @@
 --[[
-   Basic discodb wrapper for Lua.
-   Assuming you have discodb library loaded / linked:
+   LEGACY discodb wrapper for Lua.  require("discodb.legacy")
 
-     local discodb = require("discodb")
+   Kept unchanged for code written against it. New code should use
+   require("discodb") instead, which loads the library itself, iterates
+   idiomatically, yields Lua strings rather than raw cdata, reports real
+   errors from ddb_error, and supports CNF queries.
+
+   This module resolves symbols through ffi.C, so the CALLER must load
+   libdiscodb into the global namespace first AND keep the handle referenced
+   for as long as it is used -- see lua/README.md, it is the single easiest
+   way to get a segfault here:
+
+     local ddblib = ffi.load("libdiscodb.so", true)   -- keep this alive!
+     local discodb = require("discodb.legacy")
      local db = discodb.open("/path/to/ddb")
      local iter = db:keys()
      for i = 1,#iter do

@@ -1,16 +1,76 @@
 Lua binding for DiscoDB
 =======================
 
-A thin LuaJIT FFI wrapper over `libdiscodb`. **Read-only** — construction and CNF
-queries are not wrapped yet.
+LuaJIT FFI wrapper over `libdiscodb`. **Read-only** — building databases
+(`ddb_cons_*`) is not wrapped.
 
-- `discodb.lua` — the wrapper
-- `discotest.lua` — pass/fail test, run by ctest as `test20_lua_wrapper`
+| File | `require` | |
+| --- | --- | --- |
+| `discodb/init.lua` | `require("discodb")` | current API — use this |
+| `discodb/legacy.lua` | `require("discodb.legacy")` | the original wrapper, unchanged |
+| `discotest.lua` | | tests the current API (`test20_lua_wrapper`) |
+| `discotest_legacy.lua` | | tests the legacy API (`test21_lua_legacy`) |
 
 See `doc/luaapi.rst` for usage examples.
 
+Current API
+-----------
+
+```lua
+local discodb = require("discodb")              -- loads libdiscodb itself
+local db = assert(discodb.open("/path/to.ddb"))
+
+for key   in db:keys()               do print(key) end
+for value in db:get("Greek")         do print(value) end
+for value in db:query("Greek & ~Roman") do print(value) end
+
+db:contains("Greek")            --> true
+db:get("Greek"):totable()       --> { "Zeus", "Hera", ... }
+db:keys():size()                --> number of keys
+```
+
+Point it at a specific build with `DISCODB_LIBRARY=/path/to/libdiscodb.so`;
+otherwise it searches the usual names.
+
+CNF queries take the same syntax as `ddb_query -cnf`, where terms within a
+clause are ORed, `&` separates ANDed clauses, and `~` negates:
+
+```lua
+db:query("a b & ~c d & e")             -- (a|b) & (!c|d) & (e)
+db:query{ {"a","b"}, {"~c","d"}, {"e"} }   -- the same, structured
+```
+
+**Queries require a non-multiset database.** `ddb_create` builds a multiset by
+default and `ddb_query` refuses to run on one, so the binding raises
+`Queries are not supported on multisets`. Build with `UNIQUE_ITEMS=1`:
+
+```bash
+UNIQUE_ITEMS=1 ddb_create /tmp/myths.ddb src/tests/mythology.txt
+```
+
+(The ctest fixture `tddb_from_kv` always sets `DDB_OPT_UNIQUE_ITEMS`, which is
+why the same input yields 208 values there and 211 via a default `ddb_create`.)
+
+### Differences from the legacy API
+
+- the module loads the library and holds the handle, so callers cannot hit the
+  `ffi.load` trap described below
+- cursors are iterators: `for v in cur do` ends on its own, where the legacy
+  `for i = 1, #cur do cur:next() end` walked off the end if the count was wrong
+- values are Lua strings, not cdata pointing into library memory
+- `get()` on a missing key returns an **empty cursor**, not `nil`, so a loop is
+  always safe; use `contains()` when you need the distinction. The legacy
+  `get(key, default)` third argument is gone
+- errors carry the text `ddb_error()` reports
+- **`#cursor` does not work** — use `cur:size()`. LuaJIT ignores `__len` on
+  tables unless built with 5.2 compat, so `#cur` would silently be `0` and a
+  `for i = 1, #cur` loop would run zero times without erroring
+
 Keep the `ffi.load` handle referenced
 -------------------------------------
+
+This applies to `discodb.legacy`, and to any code calling `ffi.load` directly.
+The current module does it correctly on your behalf.
 
 **This is the one that will cost you an afternoon.** It looks like a stylistic
 detail, it fails intermittently and differently on each platform, and the crash
@@ -102,9 +162,10 @@ Other things worth knowing
 -------------------------
 
 **`next()` returns `nil` at the end of a cursor.** `ddb_next` signals exhaustion
-by returning NULL. The wrapper converts that to `nil`; do not expect a usable
+by returning NULL. Both wrappers convert that to `nil`; do not expect a usable
 entry. Earlier versions handed the NULL back as a live pointer, so `tostring()`
-on it dereferenced NULL.
+on it dereferenced NULL. In the current API you rarely call `next()` directly —
+iterate the cursor and it ends by itself.
 
 **`count()` consumes its cursor.** `ddb_cursor_count` counts by iterating to
 exhaustion, so `next()` afterwards yields nothing. Use a fresh cursor if you
@@ -128,20 +189,25 @@ made with the wrong ABI and fails in ways no Lua-level error will explain.
 Running the test
 ----------------
 
-ctest picks it up automatically when LuaJIT is installed:
+ctest picks both up automatically when LuaJIT is installed:
 
 ```bash
 cmake -S . -B cmake-build && cmake --build cmake-build
-ctest --test-dir cmake-build -R test20 -V
+ctest --test-dir cmake-build -R "test2[01]" -V
 ```
 
-Standalone, passing the library and a database explicitly:
+Standalone:
 
 ```bash
-cmake-build/ddb_create /tmp/myths.ddb src/tests/mythology.txt
-luajit lua/discotest.lua cmake-build/libdiscodb.so /tmp/myths.ddb
+UNIQUE_ITEMS=1 cmake-build/ddb_create /tmp/myths.ddb src/tests/mythology.txt
+
+# current API -- library via the environment, because the module loads it
+DISCODB_LIBRARY=cmake-build/libdiscodb.so luajit lua/discotest.lua /tmp/myths.ddb
+
+# legacy API -- library as an argument, because the caller must ffi.load it
+luajit lua/discotest_legacy.lua cmake-build/libdiscodb.so /tmp/myths.ddb
 ```
 
-Both arguments are optional and default to `libdiscodb.so` and `/tmp/myths.ddb`,
-which is the invocation the older docs describe. CMake passes explicit paths so
-no `LD_LIBRARY_PATH` is needed and macOS picks up the `.dylib`.
+Arguments are optional and fall back to `libdiscodb.so` and `/tmp/myths.ddb`.
+CMake passes explicit paths, so no `LD_LIBRARY_PATH` is needed and macOS picks
+up the `.dylib`.

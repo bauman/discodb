@@ -1,42 +1,29 @@
 --[[
-   Test for the Lua wrapper. Exits non-zero on failure, so ctest can run it.
+   Test for the modern Lua wrapper, require("discodb").
+   Exits non-zero on failure so ctest can run it.
 
-     luajit discotest.lua [libdiscodb] [database.ddb]
+     DISCODB_LIBRARY=/path/to/libdiscodb.so luajit discotest.lua [database.ddb]
 
-   Both arguments are optional and default to the values that worked before this
-   was a real test, so the old invocation still behaves as documented:
+   There is no ffi.load here, unlike the legacy test: the module loads the
+   library itself and keeps the handle, which is the point of the rewrite.
+   Point it at a specific build with DISCODB_LIBRARY (CMake does this); with
+   the variable unset the module searches the usual names.
 
-     LD_LIBRARY_PATH=... luajit discotest.lua      # libdiscodb.so, /tmp/myths.ddb
-
-   CMake passes explicit paths instead (see add_test in CMakeLists.txt), which
-   avoids LD_LIBRARY_PATH entirely and works on macOS where the library is a
-   .dylib. The database is expected to be built from src/tests/mythology.txt.
+   See discotest_legacy.lua for the same coverage against discodb.legacy.
 ]]
 
--- Unbuffered: if a call segfaults, the line naming it must already be out,
--- otherwise the crash takes the diagnosis with it.
+-- Unbuffered: if a call crashes, the line naming it must already be out.
 io.stdout:setvbuf("no")
 
-local ffi = require("ffi")
+local dbpath = arg[1] or "/tmp/myths.ddb"
 
-local libpath = arg[1] or "libdiscodb.so"
-local dbpath = arg[2] or "/tmp/myths.ddb"
-
--- Find discodb.lua next to this script, so the test runs from any directory.
+-- Find the modules next to this script, so the test runs from any directory.
 local here = arg[0]:match("^(.*)[/\\][^/\\]*$") or "."
-package.path = here .. "/?.lua;" .. package.path
+package.path = here .. "/?.lua;" .. here .. "/?/init.lua;" .. package.path
 
--- MUST stay referenced for the lifetime of the script. ffi.load returns a clib
--- handle; drop it and the GC dlclose()s libdiscodb, after which a cursor's
--- c->next function pointer refers to unmapped code and ddb_next jumps into
--- nothing. On macOS that is a reliable EXC_BAD_ACCESS partway through a long
--- iteration; Linux happens to survive it.
-local ddblib = ffi.load(libpath, true)  -- global namespace: discodb.lua uses ffi.C
-assert(ddblib, "failed to load " .. libpath)
 local discodb = require("discodb")
 
 local failures = 0
-
 local function check(label, fn)
    local ok, err = pcall(fn)
    if ok then
@@ -47,80 +34,134 @@ local function check(label, fn)
    end
 end
 
-print(string.format("# library %s", libpath))
+print(string.format("# library %s", os.getenv("DISCODB_LIBRARY") or "(searched by name)"))
 print(string.format("# database %s", dbpath))
 
-local db = discodb.open(dbpath)
+local db = assert(discodb.open(dbpath))
 
-check("keys() is non-empty", function()
-   local n = #db:keys()
-   assert(n > 0, "no keys in database")
+--------------------------------------------------------------------------
+-- iteration
+--------------------------------------------------------------------------
+
+check("keys() iterates strings", function()
+   local n = 0
+   for key in db:keys() do
+      assert(type(key) == "string", "expected a Lua string, got " .. type(key))
+      n = n + 1
+   end
+   assert(n > 0, "no keys")
 end)
 
 check("keys() contains Greek and Roman", function()
    local seen = {}
-   local cur = db:keys()
-   for _ = 1, #cur do
-      seen[tostring(cur:next())] = true
-   end
+   for key in db:keys() do seen[key] = true end
    assert(seen["Greek"], "key Greek missing")
    assert(seen["Roman"], "key Roman missing")
 end)
 
-check("get() returns values for a known key", function()
+check("iteration stops on its own", function()
+   -- The legacy API needed `for i = 1, #cur`, which walked off the end if the
+   -- length was ever wrong. Here exhaustion ends the loop.
    local cur = db:get("Greek")
-   assert(cur ~= nil, "nil cursor for an existing key")
+   local n = 0
+   for _ in cur do n = n + 1 end
+   assert(n == cur:size(), string.format("iterated %d, size() says %d", n, cur:size()))
+   assert(cur:next() == nil, "next() after exhaustion should stay nil")
+end)
+
+check("totable()", function()
+   local t = db:get("Greek"):totable()
+   assert(#t > 0 and type(t[1]) == "string", "expected a list of strings")
+end)
+
+--------------------------------------------------------------------------
+-- lookup
+--------------------------------------------------------------------------
+
+check("get() returns the right values", function()
    local seen = {}
-   for _ = 1, #cur do
-      seen[tostring(cur:next())] = true
-   end
+   for v in db:get("Greek") do seen[v] = true end
    assert(seen["Zeus"], "Greek should map to Zeus")
    assert(seen["Hera"], "Greek should map to Hera")
 end)
 
-check("get() on a missing key returns nil", function()
-   assert(db:get("no-such-key-exists") == nil, "expected nil")
+check("get() on a missing key is an empty iterator", function()
+   local cur = db:get("no-such-key-exists")
+   assert(cur ~= nil, "get() should never return nil")
+   local n = 0
+   for _ in cur do n = n + 1 end
+   assert(n == 0, "expected no values, got " .. n)
 end)
 
-check("get() honours the default argument", function()
-   local v = db:get("no-such-key-exists", "fallback")
-   assert(v == "fallback", "expected the default to be returned")
+check("contains()", function()
+   assert(db:contains("Greek") == true, "Greek should be present")
+   assert(db:contains("no-such-key-exists") == false, "missing key reported present")
 end)
 
-check("notfound() is false for a hit", function()
-   assert(db:get("Greek"):notfound() == false, "existing key reported notfound")
+check("count() matches size()", function()
+   local expected = db:keys():size()
+   assert(db:keys():count() == expected, "count() disagrees with size()")
 end)
 
--- Regression: next() used to hand back the NULL that ddb_next returns at the
--- end of a cursor, so tostring() on it dereferenced NULL and segfaulted.
-check("next() past the end returns nil", function()
-   local cur = db:get("Greek")
-   for _ = 1, #cur do cur:next() end
-   local past = cur:next()
-   assert(past == nil, "expected nil past the end, got " .. tostring(past))
-   -- tostring() on the result must also be safe, not a crash.
-   assert(tostring(past) == "nil")
+check("values() and unique_values()", function()
+   assert(db:values():size() > 0, "no values")
+   assert(db:unique_values():size() > 0, "no unique values")
 end)
 
--- Regression: count() passed one argument to ddb_cursor_count(c, err), which
--- always raised "wrong number of arguments for function call".
-check("count() matches the key count", function()
-   local expected = #db:keys()
-   local counted = tonumber(db:keys():count())
-   assert(counted == expected,
-          string.format("count() gave %d, expected %d", counted, expected))
+--------------------------------------------------------------------------
+-- CNF queries
+--------------------------------------------------------------------------
+
+check("query() single term equals get()", function()
+   local a, b = {}, {}
+   for v in db:get("Greek") do a[v] = true end
+   for v in db:query("Greek") do b[v] = true end
+   for k in pairs(a) do assert(b[k], "query() missing " .. k) end
+   for k in pairs(b) do assert(a[k], "query() returned extra " .. k) end
 end)
 
--- Documented consequence of ddb_cursor_count iterating to exhaustion.
-check("count() consumes its cursor", function()
-   local cur = db:keys()
-   cur:count()
-   assert(cur:next() == nil, "cursor should be exhausted after count()")
+check("query() disjunction is a superset", function()
+   local greek = db:get("Greek"):totable()
+   local both = {}
+   for v in db:query("Greek Roman") do both[v] = true end
+   for _, v in ipairs(greek) do
+      assert(both[v], "OR query dropped " .. v)
+   end
 end)
 
-check("values() and unique_values() open", function()
-   assert(#db:values() > 0, "no values")
-   assert(#db:unique_values() > 0, "no unique values")
+check("query() negation excludes", function()
+   -- Values of Greek that are not also values of Roman.
+   local roman = {}
+   for v in db:get("Roman") do roman[v] = true end
+   local n = 0
+   for v in db:query("Greek & ~Roman") do
+      assert(not roman[v], v .. " is a Roman value and should be excluded")
+      n = n + 1
+   end
+   assert(n > 0, "negated query returned nothing at all")
+end)
+
+check("query() accepts a structured form", function()
+   local from_string, from_table = {}, {}
+   for v in db:query("Greek & ~Roman") do from_string[v] = true end
+   for v in db:query({ {"Greek"}, {"~Roman"} }) do from_table[v] = true end
+   for k in pairs(from_string) do assert(from_table[k], "structured form missing " .. k) end
+   for k in pairs(from_table) do assert(from_string[k], "structured form extra " .. k) end
+end)
+
+check("query() rejects an empty clause", function()
+   local ok = pcall(function() return db:query({ {} }) end)
+   assert(not ok, "an empty clause should be an error")
+end)
+
+--------------------------------------------------------------------------
+-- errors
+--------------------------------------------------------------------------
+
+check("open() on a missing file returns nil + message", function()
+   local d, err = discodb.open("/nonexistent/nope.ddb")
+   assert(d == nil, "expected nil")
+   assert(type(err) == "string" and #err > 0, "expected an error message")
 end)
 
 print(string.format("# %d failure(s)", failures))
